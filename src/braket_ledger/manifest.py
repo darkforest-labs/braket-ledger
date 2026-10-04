@@ -17,10 +17,10 @@ because it depends on the device paradigm.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 TERMINAL_STATES = ("COMPLETED", "FAILED", "CANCELLED")
 
@@ -109,11 +109,24 @@ def fetch_manifest(
     ]
 
 
-def n_pending(tasks: list[FetchedTask]) -> int:
+class TaskLike(Protocol):
+    """Anything with a state, a label and an ARN: `FetchedTask`, or a consumer's own."""
+
+    @property
+    def arn(self) -> str: ...
+
+    @property
+    def label(self) -> Any: ...
+
+    @property
+    def state(self) -> str: ...
+
+
+def n_pending(tasks: Sequence[TaskLike]) -> int:
     return sum(1 for t in tasks if t.state not in TERMINAL_STATES)
 
 
-def print_states(tasks: list[FetchedTask]) -> None:
+def print_states(tasks: Sequence[TaskLike]) -> None:
     for t in tasks:
         text = f"{t.label:.4g}" if isinstance(t.label, float) else str(t.label)
         label = "" if t.label is None else f"{text:<8} "
