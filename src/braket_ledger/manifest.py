@@ -1,0 +1,124 @@
+"""
+Submit with a manifest; fetch only when every task is terminal.
+
+The manifest is a JSON file holding whatever the eventual record needs
+(parameters, geometry, a device snapshot) plus `task_arns` and a matching
+list of labels. It is rewritten after *every* submission, so a crash midway
+leaves every paid task on disk. Fetching is free and repeatable: it reports
+task states and returns results only once no task is still queued or
+running, so a record is never built from part of a run.
+
+The two AWS touchpoints are injected: `submit(item) -> list[str]` returns the
+ARNs for one item, and `load_task(arn)` returns something with `.state()`
+and `.result()` (an `AwsQuantumTask`). Result parsing is the caller's job,
+because it depends on the device paradigm.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+TERMINAL_STATES = ("COMPLETED", "FAILED", "CANCELLED")
+
+
+@dataclass(frozen=True)
+class FetchedTask:
+    arn: str
+    label: Any
+    state: str
+    result: Any  # the task's result object when COMPLETED and all tasks are terminal; else None
+
+
+def load_braket_task(arn: str) -> Any:
+    from braket.aws import AwsQuantumTask
+
+    return AwsQuantumTask(arn)
+
+
+def submit_with_manifest(
+    items: Iterable[tuple[Any, Any]],
+    submit: Callable[[Any], list[str]],
+    manifest: dict[str, Any],
+    path: Path,
+    label_key: str = "labels",
+    cost_per_task_usd: float | None = None,
+) -> dict[str, Any]:
+    """Submit each `(label, item)` and rewrite `path` after every one.
+
+    `manifest` is copied and gains `task_arns`, `label_key`, the labels under
+    `label_key`, and, if `cost_per_task_usd` is given, `estimated_cost_usd`
+    for what has actually been submitted. If a submission raises, the file
+    on disk still lists every task sent before it; nothing is written if the
+    first submission fails.
+    """
+    out = dict(manifest)
+    out["task_arns"] = []
+    out["label_key"] = label_key
+    out[label_key] = []
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for label, item in items:
+        try:
+            arns = list(submit(item))
+        except BaseException:
+            n = len(out["task_arns"])
+            print(
+                f"\nSubmission stopped at {label!r} after {n} task(s). "
+                + (
+                    f"Tasks already submitted are listed in {path}."
+                    if n
+                    else "Nothing was submitted."
+                )
+            )
+            raise
+        out["task_arns"].extend(arns)
+        out[label_key].extend([label] * len(arns))
+        if cost_per_task_usd is not None:
+            out["estimated_cost_usd"] = round(cost_per_task_usd * len(out["task_arns"]), 6)
+        path.write_text(json.dumps(out, indent=2))
+        print(f"submitted {label!r} -> {arns}")
+    return out
+
+
+def fetch_manifest(
+    manifest: dict[str, Any],
+    load_task: Callable[[str], Any] = load_braket_task,
+) -> list[FetchedTask]:
+    """Look up every task in a manifest. Submits nothing and costs nothing.
+
+    Results are downloaded only once no task is still queued or running.
+    Failed and cancelled tasks come back with `result=None`.
+    """
+    arns = manifest["task_arns"]
+    label_key = manifest.get("label_key", "labels")
+    labels = manifest.get(label_key) or [None] * len(arns)
+    tasks = [load_task(arn) for arn in arns]
+    states = [str(t.state()) for t in tasks]
+    finished = all(s in TERMINAL_STATES for s in states)
+    return [
+        FetchedTask(
+            arn=arn,
+            label=label,
+            state=state,
+            result=task.result() if finished and state == "COMPLETED" else None,
+        )
+        for arn, label, task, state in zip(arns, labels, tasks, states)
+    ]
+
+
+def n_pending(tasks: list[FetchedTask]) -> int:
+    return sum(1 for t in tasks if t.state not in TERMINAL_STATES)
+
+
+def print_states(tasks: list[FetchedTask]) -> None:
+    for t in tasks:
+        text = f"{t.label:.4g}" if isinstance(t.label, float) else str(t.label)
+        label = "" if t.label is None else f"{text:<8} "
+        print(f"  {label}{t.state:<10} {t.arn}")
+
+
+def load_manifest(path: Path) -> dict[str, Any]:
+    return json.loads(Path(path).read_text())
