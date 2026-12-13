@@ -216,10 +216,9 @@ hundreds of billed tasks). Both keep raw data beside every record, which is
 how one of them recovered two months of hardware runs after finding a bit
 convention bug in its parser.
 
-Prose about results that this package helps produce should follow
-[epistemological_style_guide.md](epistemological_style_guide.md): report what
-was measured, separate it from interpretation, and never present a
-simulator run as a hardware result.
+Prose about results that this package helps produce should report what was
+measured, separate it from interpretation, and never present a simulator
+run as a hardware result.
 
 ## Status
 
