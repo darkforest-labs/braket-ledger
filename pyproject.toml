@@ -32,8 +32,8 @@ arrays = ["numpy>=1.26"]
 dev = [
     "numpy>=1.26",
     "pytest>=8,<10",
-    "ruff>=0.16,<0.17",
-    "mypy>=2.3,<2.4",
+    "ruff>=0.16,<0.18",
+    "mypy>=2.3,<2.5",
 ]
 
 [project.urls]
