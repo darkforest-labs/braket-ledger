@@ -4,7 +4,8 @@ Submit with a manifest; fetch only when every task is terminal.
 The manifest is a JSON file holding whatever the eventual record needs
 (parameters, geometry, a device snapshot) plus `task_arns` and a matching
 list of labels. It is rewritten after *every* submission, so a crash midway
-leaves every paid task on disk. Fetching is free and repeatable: it reports
+leaves every paid task on disk, and an existing manifest is never replaced
+by a later run. Fetching is free and repeatable: it reports
 task states and returns results only once no task is still queued or
 running, so a record is never built from part of a run.
 
@@ -54,7 +55,16 @@ def submit_with_manifest(
     for what has actually been submitted. If a submission raises, the file
     on disk still lists every task sent before it; nothing is written if the
     first submission fails.
+
+    Raises `FileExistsError` before anything is submitted if `path` already
+    exists: an existing manifest may be the only record of tasks that are
+    already paid for, so it is never replaced.
     """
+    if path.exists():
+        raise FileExistsError(
+            f"{path} already exists and may list tasks that are already paid for. "
+            "Nothing was submitted. Use a new path for each submission."
+        )
     out = dict(manifest)
     out["task_arns"] = []
     out["label_key"] = label_key

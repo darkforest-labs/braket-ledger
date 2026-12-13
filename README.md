@@ -29,6 +29,9 @@ optional extra.
 pip install "braket-ledger[aws] @ git+https://github.com/darkforest-labs/braket-ledger"
 ```
 
+That installs the current `main`. To pin a release, add its tag to the URL,
+for example `...braket-ledger@v0.1.1`.
+
 Python 3.10 to 3.13. The base package has no dependencies; the extras add
 what each part needs:
 
@@ -119,7 +122,7 @@ shown.
 
 | Name | What it does |
 |---|---|
-| `submit_with_manifest(items, submit, manifest, path, label_key="labels", cost_per_task_usd=None)` | Calls `submit(item)` for each `(label, item)` and rewrites `path` after every one. Returns the manifest as written. If a submission raises (including Ctrl+C), the file still lists every task sent before it, and the exception propagates. Nothing is written if the first submission fails. |
+| `submit_with_manifest(items, submit, manifest, path, label_key="labels", cost_per_task_usd=None)` | Calls `submit(item)` for each `(label, item)` and rewrites `path` after every one. Returns the manifest as written. If a submission raises (including Ctrl+C), the file still lists every task sent before it, and the exception propagates. Nothing is written if the first submission fails. Raises `FileExistsError` before submitting anything if `path` already exists. |
 | `fetch_manifest(manifest, load_task=...)` | Looks up every task and returns a list of `FetchedTask`. Results are downloaded only when no task is still queued or running. |
 | `FetchedTask` | `arn`, `label`, `state`, `result`. `result` is the task's result object when the task is `COMPLETED` and every task is terminal; otherwise `None`. |
 | `TERMINAL_STATES` | `("COMPLETED", "FAILED", "CANCELLED")`. |
@@ -166,10 +169,11 @@ device snapshot is shortened and the account ID is a placeholder.
 
 ## Things to know
 
-- **A manifest path is written fresh on every call.** Calling
-  `submit_with_manifest` again with the same `path` replaces the earlier
-  file, and with it the ARNs of tasks you have already paid for. Use a new
-  path for each submission, for example one with a timestamp in the name.
+- **An existing manifest is never replaced.** `submit_with_manifest` raises
+  `FileExistsError` before submitting anything if `path` already exists,
+  because that file may be the only record of tasks you have already paid
+  for. Use a new path for each submission, for example one with a timestamp
+  in the name.
 - **Task ARNs contain your AWS account ID.** Manifests, and records built
   from them, carry those ARNs. Decide whether that is acceptable before
   committing them to a public repository.
@@ -222,8 +226,8 @@ run as a hardware result.
 
 ## Status
 
-Alpha. Two in-house consumers. The API may change before 1.0. Not yet on
-PyPI. MIT licensed.
+Alpha. One in-house consumer so far. The API may change before 1.0. Not yet
+on PyPI. MIT licensed.
 
 ---
 

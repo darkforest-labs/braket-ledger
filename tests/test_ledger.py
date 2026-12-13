@@ -92,6 +92,17 @@ def test_submit_failure_keeps_paid_tasks_on_disk(tmp_path):
     assert not (tmp_path / "y.json").exists()
 
 
+def test_submit_refuses_to_overwrite_an_existing_manifest(tmp_path):
+    submit, sent = _fake_submit()
+    path = tmp_path / "x.pending.json"
+    submit_with_manifest([(0.1, "a")], submit, {}, path)
+    receipt = path.read_text()
+    with pytest.raises(FileExistsError, match="already exists"):
+        submit_with_manifest([(0.3, "b")], submit, {}, path)
+    assert path.read_text() == receipt  # the first receipt survives
+    assert sent == ["arn:fake:0"]  # and the refused call submitted nothing
+
+
 def _loader(states, downloaded):
     def load(arn):
         def result():

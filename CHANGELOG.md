@@ -7,6 +7,15 @@ version is below 1.0, a minor release may change the API.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-13
+
+### Changed
+
+- `submit_with_manifest` raises `FileExistsError` before submitting anything
+  if `path` already exists. It used to replace the file, which lost the ARNs
+  of tasks that were already paid for. Code that reused one path on purpose
+  must now choose a new path or remove the old file first.
+
 ### Fixed
 
 - `braket-ledger pending` expands wildcards itself. PowerShell and cmd pass
@@ -41,5 +50,6 @@ First version, extracted from two in-house projects.
 - The `braket-ledger` command with `status` and `pending`.
 - `py.typed`, so consumers can type-check against the package.
 
-[Unreleased]: https://github.com/darkforest-labs/braket-ledger/compare/46a571d...HEAD
+[Unreleased]: https://github.com/darkforest-labs/braket-ledger/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/darkforest-labs/braket-ledger/compare/46a571d...v0.1.1
 [0.1.0]: https://github.com/darkforest-labs/braket-ledger/tree/46a571d
