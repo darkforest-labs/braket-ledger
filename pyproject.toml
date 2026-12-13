@@ -38,6 +38,9 @@ dev = [
 
 [project.urls]
 Homepage = "https://github.com/darkforest-labs/braket-ledger"
+Repository = "https://github.com/darkforest-labs/braket-ledger"
+Issues = "https://github.com/darkforest-labs/braket-ledger/issues"
+Changelog = "https://github.com/darkforest-labs/braket-ledger/blob/main/CHANGELOG.md"
 
 [project.scripts]
 braket-ledger = "braket_ledger.cli:main"

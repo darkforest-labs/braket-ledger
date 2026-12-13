@@ -7,3 +7,14 @@ __pycache__/
 .ruff_cache/
 build/
 dist/
+.coverage
+htmlcov/
+
+# Never commit credentials or local environment files.
+.env
+.env.*
+.aws/
+
+# Editors
+.vscode/
+.idea/

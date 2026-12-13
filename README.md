@@ -1,12 +1,16 @@
 # braket-ledger
 
+[![ci](https://github.com/darkforest-labs/braket-ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/darkforest-labs/braket-ledger/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.10 to 3.13](https://img.shields.io/badge/python-3.10%20to%203.13-blue.svg)
+
 Keep the receipts for paid, queued quantum tasks on AWS Braket.
 
 A Braket task is paid for the moment it is submitted, and it may then wait
 hours or days in a device's execution queue. Scripts that submit and block
 until results arrive lose paid work when a laptop sleeps, a credential
 expires, or a process dies. This package is the small amount of bookkeeping
-that makes that impossible:
+that prevents that:
 
 | Module | What it does |
 |---|---|
@@ -24,6 +28,19 @@ optional extra.
 ```powershell
 pip install "braket-ledger[aws] @ git+https://github.com/darkforest-labs/braket-ledger"
 ```
+
+Python 3.10 to 3.13. The base package has no dependencies; the extras add
+what each part needs:
+
+| Extra | Adds | Needed for |
+|---|---|---|
+| `aws` | `amazon-braket-sdk` | `snapshot`, `fetch_manifest` with its default loader, and both CLI commands |
+| `arrays` | `numpy` | passing arrays to `write_record`, and `load_arrays` |
+| `dev` | `numpy`, `pytest`, `ruff`, `mypy` | working on this package |
+
+The package never reads, stores or prints AWS credentials. Anything that
+talks to AWS goes through the Braket SDK, which uses your normal credential
+chain (environment, profile, SSO).
 
 ## The pattern
 
@@ -46,6 +63,9 @@ submit_with_manifest(zip(labels, programs), submit=lambda p: [p.submit_async().t
 # exit; nothing has to stay running
 ```
 
+`submit` is yours, so it works with any front end. With the Braket SDK
+directly it is `lambda p: [device.run(p, shots=100).id]`.
+
 Later, from any session:
 
 ```python
@@ -63,20 +83,133 @@ if not n_pending(tasks):
 Result parsing is deliberately yours: it depends on the device paradigm
 (Aquila's AHS results encode 1 = ground; gate devices return counts).
 
-Two read-only commands:
+## Command line
+
+Two read-only commands. Neither submits anything, and neither downloads
+results.
 
 ```powershell
 braket-ledger status arn:aws:braket:us-east-1::device/qpu/quera/Aquila
 braket-ledger pending results\*.pending.json
 ```
 
+`status` takes one or more device ARNs and prints status, queue depth,
+whether the device is inside an execution window now, and when the next
+window starts. `--json` prints the full snapshot instead.
+
+`pending` takes one or more manifest files and prints each task's state and
+how many are still pending. It expands wildcards itself, so the command
+above works in PowerShell and cmd as well as in a POSIX shell.
+
+## Reference
+
+Names are importable from `braket_ledger` unless a full module path is
+shown.
+
+### `cost`
+
+| Name | What it does |
+|---|---|
+| `Pricing(name, task_usd, shot_usd, as_of)` | Per-task and per-shot fees in USD, with the date they were last checked. `Pricing.cost(shots, n_tasks=1)` returns `n_tasks * (task_usd + shot_usd * shots)`. |
+| `AQUILA`, `RIGETTI_CEPHEUS`, `IONQ_FORTE_1` | Three built-in `Pricing` entries. Treat them as examples and check `as_of`; prices change. |
+| `estimate_cost_usd(shots, n_tasks=1, pricing=AQUILA)` | The same sum as a plain function. |
+| `confirm_or_exit(cost_usd, max_cost_usd, assume_yes=False, description="", prompt=...)` | Exits if the estimate is over the cap, then asks the user to type `yes`. The cap is checked first and always: `assume_yes` skips the prompt, never the cap. Any answer other than `yes` exits. |
+
+### `manifest`
+
+| Name | What it does |
+|---|---|
+| `submit_with_manifest(items, submit, manifest, path, label_key="labels", cost_per_task_usd=None)` | Calls `submit(item)` for each `(label, item)` and rewrites `path` after every one. Returns the manifest as written. If a submission raises (including Ctrl+C), the file still lists every task sent before it, and the exception propagates. Nothing is written if the first submission fails. |
+| `fetch_manifest(manifest, load_task=...)` | Looks up every task and returns a list of `FetchedTask`. Results are downloaded only when no task is still queued or running. |
+| `FetchedTask` | `arn`, `label`, `state`, `result`. `result` is the task's result object when the task is `COMPLETED` and every task is terminal; otherwise `None`. |
+| `TERMINAL_STATES` | `("COMPLETED", "FAILED", "CANCELLED")`. |
+| `n_pending(tasks)` | How many tasks are not yet terminal. |
+| `print_states(tasks)` | One line per task: label, state, ARN. |
+| `braket_ledger.manifest.load_manifest(path)` | Reads a manifest file back into a dict. |
+
+### `device`
+
+| Name | What it does |
+|---|---|
+| `snapshot(arn, load_device=None)` | Returns a dict with `arn` and `read_utc`, plus whichever of `status`, `is_available`, `queue`, `execution_windows_utc`, `listed_cost`, `performance` and `qubit_count` the device reports. It never raises: a failure is recorded under `error`, so a submission can still go ahead. |
+| `in_window(windows, now=None)` | Whether `now` (UTC) falls inside any window in a snapshot's `execution_windows_utc`. |
+| `next_window(windows, now=None)` | Start of the next window at or after `now`, looking up to a week ahead. Returns `now` if already inside one, and `None` if the list is empty. |
+
+### `records`
+
+| Name | What it does |
+|---|---|
+| `write_record(results_dir, stem, record, arrays=None, array_key="shots_npy")` | Writes `<stem>_<timestamp>.json` and returns its path. Arrays of equal shape are stacked into one `.shots.npy`; otherwise each goes into a `.shots.npz` under keys `t00`, `t01`, and so on. The record gains `timestamp_utc` and, when arrays are given, `array_key` naming the sibling file. |
+| `braket_ledger.records.load_arrays(record_path, array_key="shots_npy")` | The raw arrays a record points to, one per point. |
+
+## What a manifest looks like
+
+Everything you pass in `manifest` is kept. `submit_with_manifest` adds
+`task_arns`, `label_key`, the labels under that key, and
+`estimated_cost_usd` when `cost_per_task_usd` is given. In this example the
+device snapshot is shortened and the account ID is a placeholder.
+
+```json
+{
+  "experiment": "02_pxp",
+  "params": {"shots": 100},
+  "device": {"arn": "arn:aws:braket:us-east-1::device/qpu/quera/Aquila", "status": "ONLINE"},
+  "task_arns": [
+    "arn:aws:braket:us-east-1:123456789012:quantum-task/0f8fad5b-d9cb-469f-a165-70867728950e",
+    "arn:aws:braket:us-east-1:123456789012:quantum-task/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+  ],
+  "label_key": "quench_times_us",
+  "quench_times_us": [0.1, 0.3],
+  "estimated_cost_usd": 2.6
+}
+```
+
+## Things to know
+
+- **A manifest path is written fresh on every call.** Calling
+  `submit_with_manifest` again with the same `path` replaces the earlier
+  file, and with it the ARNs of tasks you have already paid for. Use a new
+  path for each submission, for example one with a timestamp in the name.
+- **Task ARNs contain your AWS account ID.** Manifests, and records built
+  from them, carry those ARNs. Decide whether that is acceptable before
+  committing them to a public repository.
+- **`confirm_or_exit` ends the process.** It calls `sys.exit` with a
+  message, which is what a submission script wants. Catch `SystemExit` if
+  you call it from something longer-lived.
+- **Execution windows are compared within one UTC day.** `in_window` and
+  `next_window` never match a window whose end time is earlier than its
+  start time.
+- **Prices are examples.** The built-in entries were reconciled against
+  bills on the date in `as_of`. Pass your own `Pricing` for anything that
+  matters.
+
+## Development
+
+```powershell
+git clone https://github.com/darkforest-labs/braket-ledger
+cd braket-ledger
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+
+ruff check src tests
+ruff format --check src tests
+mypy src
+pytest -q
+```
+
+The tests run offline and never touch AWS. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the conventions,
+[CHANGELOG.md](CHANGELOG.md) for what changed, and
+[SECURITY.md](SECURITY.md) for how to report a vulnerability.
+
 ## Where it came from
 
 Extracted from two Dark Forest Labs projects that learned the same lessons
-separately: [rydberg-playground](https://github.com/bshepp/rydberg-playground)
-(analog Rydberg experiments on QuEra Aquila; its first scan script would
-have lost an eight-task, $10 run on any interruption, and a later
-submission waited four days because it missed a window by 40 minutes) and
+separately: rydberg-playground (analog Rydberg experiments on QuEra Aquila;
+its first scan script would have lost an eight-task, $10 run on any
+interruption, and a later submission waited four days because it missed a
+window by 40 minutes) and
 [qml-hardware-survey](https://github.com/darkforest-labs/qml-hardware-survey)
 (gate-model QML across Braket QPUs, where a training step fans out to
 hundreds of billed tasks). Both keep raw data beside every record, which is
@@ -90,8 +223,8 @@ simulator run as a hardware result.
 
 ## Status
 
-Alpha. Two in-house consumers. Prices in `cost.py` are examples with an
-"as of" date; pass your own `Pricing`. Not yet on PyPI.
+Alpha. Two in-house consumers. The API may change before 1.0. Not yet on
+PyPI. MIT licensed.
 
 ---
 
