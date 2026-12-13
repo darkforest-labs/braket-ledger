@@ -22,6 +22,7 @@ from braket_ledger import (
     submit_with_manifest,
     write_record,
 )
+from braket_ledger.cli import main
 from braket_ledger.records import load_arrays
 
 # ---------------------------------------------------------------- cost
@@ -193,3 +194,18 @@ def test_write_record_stacks_equal_arrays_and_zips_ragged(tmp_path):
     assert [x.shape for x in load_arrays(out2)] == [(5, 3), (2, 3)]
     out3 = write_record(tmp_path, "r3", {"only": "json"})
     assert "shots_npy" not in json.loads(out3.read_text())
+
+
+# ---------------------------------------------------------------- cli
+
+
+def test_pending_expands_wildcards_itself(tmp_path, capsys):
+    # PowerShell and cmd hand `*.pending.json` to the program unexpanded.
+    for name in ("a", "b"):
+        (tmp_path / f"{name}.pending.json").write_text(json.dumps({"task_arns": []}))
+    main(["pending", str(tmp_path / "*.pending.json")])
+    out = capsys.readouterr().out
+    assert "a.pending.json" in out and "b.pending.json" in out
+    assert out.count("0 of 0 still pending") == 2
+    with pytest.raises(SystemExit, match="No manifest found"):
+        main(["pending", str(tmp_path / "*.missing.json")])

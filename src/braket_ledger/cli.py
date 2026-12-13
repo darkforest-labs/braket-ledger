@@ -8,12 +8,26 @@ Both are free. Neither submits anything.
 from __future__ import annotations
 
 import argparse
+import glob
 import json
+import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .device import in_window, next_window, snapshot
 from .manifest import fetch_manifest, load_manifest, n_pending, print_states
+
+
+def _expand(patterns: list[str]) -> list[Path]:
+    """Expand wildcards here: PowerShell and cmd pass `*.json` through unexpanded."""
+    paths: list[Path] = []
+    for pattern in patterns:
+        matches = [pattern] if os.path.isfile(pattern) else sorted(glob.glob(pattern))
+        if not matches:
+            sys.exit(f"No manifest found for {pattern!r}.")
+        paths.extend(Path(m) for m in matches)
+    return paths
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -23,7 +37,7 @@ def main(argv: list[str] | None = None) -> None:
     st.add_argument("arns", nargs="+")
     st.add_argument("--json", action="store_true", help="print the full snapshot")
     pe = sub.add_parser("pending", help="task states for manifests (read-only)")
-    pe.add_argument("manifests", nargs="+", type=Path)
+    pe.add_argument("manifests", nargs="+", help="manifest files; wildcards are expanded")
     args = p.parse_args(argv)
 
     if args.cmd == "status":
@@ -42,7 +56,7 @@ def main(argv: list[str] | None = None) -> None:
                 + (f"\n  error: {snap['error']}" if "error" in snap else "")
             )
     else:
-        for m in args.manifests:
+        for m in _expand(args.manifests):
             tasks = fetch_manifest(load_manifest(m), load_task=_state_only)
             print(f"=== {m}")
             print_states(tasks)
