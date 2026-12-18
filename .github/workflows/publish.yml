@@ -51,9 +51,11 @@ jobs:
       url: https://pypi.org/project/braket-ledger/
     permissions:
       id-token: write # lets this job, and only this job, ask PyPI for an upload token
+    # Both actions in this job are pinned to a commit, because a moved tag
+    # would run with the right to upload. Dependabot updates the pins.
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
