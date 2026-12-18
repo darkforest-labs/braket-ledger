@@ -30,7 +30,7 @@ from .manifest import (
 )
 from .records import write_record
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 __all__ = [
     "AQUILA",
     "IONQ_FORTE_1",

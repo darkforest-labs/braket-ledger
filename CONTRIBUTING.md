@@ -65,6 +65,22 @@ The entries in `cost.py` are examples with an `as_of` date. If you update
 one, update the date too, and say in the pull request where the figure came
 from: the Braket pricing page or a bill.
 
+## Releasing
+
+1. In `CHANGELOG.md`, move the `Unreleased` entries under a heading for the
+   new version and update the links at the bottom of the file.
+2. Set the same version in `pyproject.toml` and in
+   `src/braket_ledger/__init__.py`.
+3. Merge to `main` and wait for CI to pass.
+4. Publish a GitHub release whose tag is `v` followed by the version, for
+   example `v0.1.2`.
+
+Publishing the release runs `.github/workflows/publish.yml`. It builds the
+tagged commit, tests the built wheel, and uploads to PyPI through Trusted
+Publishing. It stops before the upload if the tag and the package version
+differ. A version on PyPI can never be replaced, so a bad release is fixed
+with a new version.
+
 ## Reporting a security problem
 
 Do not open a public issue. See [SECURITY.md](SECURITY.md).

@@ -1,7 +1,8 @@
 # braket-ledger
 
 [![ci](https://github.com/darkforest-labs/braket-ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/darkforest-labs/braket-ledger/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/braket-ledger.svg)](https://pypi.org/project/braket-ledger/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/darkforest-labs/braket-ledger/blob/main/LICENSE)
 ![Python 3.10 to 3.13](https://img.shields.io/badge/python-3.10%20to%203.13-blue.svg)
 
 Keep the receipts for paid, queued quantum tasks on AWS Braket.
@@ -26,11 +27,15 @@ optional extra.
 ## Install
 
 ```powershell
-pip install "braket-ledger[aws] @ git+https://github.com/darkforest-labs/braket-ledger"
+pip install "braket-ledger[aws]"
 ```
 
-That installs the current `main`. To pin a release, add its tag to the URL,
-for example `...braket-ledger@v0.1.1`.
+That installs the latest release from PyPI. To install the current `main`
+instead:
+
+```powershell
+pip install "braket-ledger[aws] @ git+https://github.com/darkforest-labs/braket-ledger"
+```
 
 Python 3.10 to 3.13. The base package has no dependencies; the extras add
 what each part needs:
@@ -203,9 +208,12 @@ pytest -q
 ```
 
 The tests run offline and never touch AWS. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for the conventions,
-[CHANGELOG.md](CHANGELOG.md) for what changed, and
-[SECURITY.md](SECURITY.md) for how to report a vulnerability.
+[CONTRIBUTING.md](https://github.com/darkforest-labs/braket-ledger/blob/main/CONTRIBUTING.md)
+for the conventions,
+[CHANGELOG.md](https://github.com/darkforest-labs/braket-ledger/blob/main/CHANGELOG.md)
+for what changed, and
+[SECURITY.md](https://github.com/darkforest-labs/braket-ledger/blob/main/SECURITY.md)
+for how to report a vulnerability.
 
 ## Where it came from
 
@@ -226,8 +234,8 @@ run as a hardware result.
 
 ## Status
 
-Alpha. One in-house consumer so far. The API may change before 1.0. Not yet
-on PyPI. MIT licensed.
+Alpha. One in-house consumer so far. The API may change before 1.0. MIT
+licensed.
 
 ---
 
