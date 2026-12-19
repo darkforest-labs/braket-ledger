@@ -7,6 +7,69 @@ version is below 1.0, a minor release may change the API.
 
 ## [Unreleased]
 
+Prices, device listings and the spending-limit API were checked against AWS
+on 2026-12-19.
+
+### Added
+
+- `limits`: `spending_limits` reads the spending limit AWS itself holds for
+  a device, and `describe_limits` turns it into lines for the prompt. The
+  package only reads limits; the README shows how to set one.
+- `confirm_or_exit` takes `device`, `spending_limits` and `pricing`. With
+  them the prompt shows the queue, when the execution window closes or next
+  opens, AWS's limit or the lack of one, and a warning when the device lists
+  a different per-shot price from the one the estimate used.
+- `window_closes` and `describe_device`.
+- `snapshot` records `calibration` (the `standardized` and `provider`
+  sections a gate-model device publishes), `shots_range` and
+  `properties_updated_utc`. It used to record error figures for QuEra Aquila
+  only. `calibration=False` leaves the calibration out.
+- `Pricing.program_set_cost`, for programs sent as program sets, which pay
+  one task fee for up to 100 programs.
+- `Pricing.cost(..., error_mitigation=True)` raises `ValueError` under the
+  device's minimum shot count for error mitigation, which is 2,500 on IonQ.
+- Price entries for IonQ Forte-Enterprise-1, IQM Garnet, IQM Emerald and AQT
+  IBEX-Q1.
+- `provenance`, which records the git commit, a dirty flag and package
+  versions, and `content_hash`.
+- `submit_with_manifest` records `manifest_version` and `provenance`, and
+  takes `describe` to store each program, or a hash of it, beside its tasks.
+- `braket-ledger status` prints when the window closes or next opens, and
+  AWS's spending limit. `--calibration` adds calibration to `--json`.
+
+### Changed
+
+- `confirm_or_exit` prints what is being agreed to when `assume_yes` is true
+  as well, so an unattended run leaves it in its log. The estimate is
+  labelled an upper bound.
+- `in_window` and `next_window` treat a window whose end is earlier than its
+  start as running into the next day, as the Braket SDK does, count the last
+  listed second as inside the window, and convert a `now` given in another
+  time zone to UTC.
+- `braket-ledger status` has a new layout. `--json` gains a
+  `spending_limits` entry and leaves calibration out unless `--calibration`
+  is given.
+- `submit_with_manifest` swaps the manifest file in one step on every
+  rewrite, so an interrupted write cannot damage the receipt already on
+  disk. If the swap is refused, as Windows does while another program has
+  the file open, it writes in place as before.
+- `write_record` never replaces an existing record. Two records with the
+  same name and timestamp used to share one file; the second now gets `-2`
+  added to its name.
+- The built-in prices carry `as_of` 2026-12-19. None of the figures changed.
+- README and docstrings no longer say a task is paid for at submission or
+  that an interrupted script loses paid work. A task is committed at
+  submission, AWS keeps it and its results, and what an interrupted script
+  loses is the link between each task and what it was for.
+
+### Fixed
+
+- `submit_with_manifest` checks that the manifest and each label can be
+  written as JSON before it submits. A label that could not be written used
+  to raise after its task had been sent, leaving a task with no receipt.
+- If the manifest cannot be written after a submission, the ARNs of the
+  tasks just sent are printed before the error propagates.
+
 ## [0.1.2] - 2026-12-17
 
 The first release on PyPI. The package's code is unchanged from 0.1.1.
