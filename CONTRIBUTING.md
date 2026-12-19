@@ -37,14 +37,15 @@ needs a reason in the pull request.
 - **No Braket SDK import at module level.** Import it inside the function
   that needs it, so the base package installs and imports with no
   dependencies.
-- **Every AWS touchpoint is an injectable callable.** `submit`, `load_task`
-  and `load_device` are parameters. New code that talks to AWS takes its
-  loader the same way.
+- **Every AWS touchpoint is an injectable callable.** `submit`, `load_task`,
+  `load_device` and `client` are parameters. New code that talks to AWS
+  takes its loader the same way.
 - **Tests run offline.** They use fakes for the injected callables. No test
   may need credentials, reach the network, or submit a task. CI has no AWS
   access and must stay that way.
-- **Nothing here spends money.** The package wraps submission; it never
-  submits on its own. The CLI is read-only.
+- **Nothing here spends money or changes an account.** The package wraps
+  submission; it never submits on its own. It reads AWS spending limits and
+  never creates or changes one. The CLI is read-only.
 - **A receipt is written before anything else can fail.** In
   `submit_with_manifest`, the manifest is rewritten after every submission.
   Keep that ordering.
@@ -63,7 +64,9 @@ row.
 
 The entries in `cost.py` are examples with an `as_of` date. If you update
 one, update the date too, and say in the pull request where the figure came
-from: the Braket pricing page or a bill.
+from: the Braket pricing page or a bill. `braket-ledger status <arn> --json`
+shows the per-shot price a device lists for itself under `listed_cost`,
+which is a quick second source.
 
 ## Releasing
 

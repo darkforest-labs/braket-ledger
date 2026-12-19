@@ -7,17 +7,23 @@
 
 Keep the receipts for paid, queued quantum tasks on AWS Braket.
 
-A Braket task is paid for the moment it is submitted, and it may then wait
-hours or days in a device's execution queue. Scripts that submit and block
-until results arrive lose paid work when a laptop sleeps, a credential
-expires, or a process dies. This package is the small amount of bookkeeping
-that prevents that:
+A Braket task is committed the moment it is submitted: unless it fails or
+is cancelled it will run and be billed, and it may first wait hours or days
+in a device's queue. AWS keeps the task and its results. It does not keep
+what the task was for. A script that submits and then blocks until results
+arrive loses that when a laptop sleeps, a credential expires, or a process
+dies: the tasks still run and still cost money, but nothing says which task
+was which point of which experiment. This package is the small amount of
+bookkeeping that prevents that, and it puts the cost, the queue and the
+execution window in front of you before anything is sent:
 
 | Module | What it does |
 |---|---|
-| `cost` | Estimate a run's cost and confirm it against a cap *before* anything is sent. A missing cap aborts. |
+| `cost` | Estimate a run's cost and confirm it against a cap *before* anything is sent. A missing cap aborts. The same prompt can show the queue, the execution window and AWS's own spending limit. |
+| `limits` | Read the spending limit AWS holds for a device. AWS checks it on every task, so it is the one limit a script cannot get around. |
 | `manifest` | Submit tasks one at a time, rewriting a JSON manifest with every task ARN after each submission. Fetch later, for free, and only once every task has reached a terminal state. |
-| `device` | A free, read-only snapshot of a device: status, queue depth, execution windows, listed price, and the published performance figures, to store beside each submission. Helpers to ask "am I in a window now, and if not, when is the next one?" |
+| `device` | A free, read-only snapshot of a device: status, queue depth, execution windows, listed price, and the calibration figures it publishes, to store beside each submission. Helpers to ask "is the window open, when does it close, and when is the next one?" |
+| `provenance` | The git commit and package versions a submission came from, recorded in the manifest. |
 | `records` | Timestamped JSON records with the raw measurement arrays saved beside them, so any later fix to the analysis can be applied to every old run. |
 
 Nothing imports the Braket SDK at module level; the AWS touchpoints are
@@ -42,7 +48,7 @@ what each part needs:
 
 | Extra | Adds | Needed for |
 |---|---|---|
-| `aws` | `amazon-braket-sdk` | `snapshot`, `fetch_manifest` with its default loader, and both CLI commands |
+| `aws` | `amazon-braket-sdk` | `snapshot`, `spending_limits`, `fetch_manifest` with its default loader, and both CLI commands |
 | `arrays` | `numpy` | passing arrays to `write_record`, and `load_arrays` |
 | `dev` | `numpy`, `pytest`, `ruff`, `mypy` | working on this package |
 
@@ -54,25 +60,53 @@ chain (environment, profile, SSO).
 
 ```python
 from pathlib import Path
-from braket_ledger import AQUILA, confirm_or_exit, snapshot, submit_with_manifest
+from braket_ledger import (AQUILA, confirm_or_exit, content_hash, snapshot,
+                           spending_limits, submit_with_manifest)
 
 labels = [0.1, 0.3, 0.5]                      # one task per scan point
 programs = [build(t) for t in labels]          # whatever your SDK needs
 
-# 1. Cost guard. Default your --max-cost-usd flag to 0 so a forgotten flag aborts.
-confirm_or_exit(AQUILA.cost(shots=100, n_tasks=len(programs)), max_cost_usd=args.max_cost_usd,
-                assume_yes=args.yes, description="exp 02 quench scan")
+# 1. Look before paying. Both calls are free and change nothing.
+device = snapshot(DEVICE_ARN)
+limits = spending_limits(DEVICE_ARN)
 
-# 2. Submit; the manifest on disk is the receipt. `submit` returns the ARNs for one item.
-manifest = {"experiment": "02_pxp", "params": {...}, "device": snapshot(DEVICE_ARN)}
+# 2. Cost guard. Default your --max-cost-usd flag to 0 so a forgotten flag aborts.
+confirm_or_exit(AQUILA.cost(shots=100, n_tasks=len(programs)), max_cost_usd=args.max_cost_usd,
+                assume_yes=args.yes, description="exp 02 quench scan",
+                device=device, spending_limits=limits, pricing=AQUILA)
+
+# 3. Submit; the manifest on disk is the receipt. `submit` returns the ARNs for one item.
+manifest = {"experiment": "02_pxp", "params": {...}, "device": device}
 submit_with_manifest(zip(labels, programs), submit=lambda p: [p.submit_async().task_id],
                      manifest=manifest, path=Path("results/02_pxp.pending.json"),
-                     label_key="quench_times_us", cost_per_task_usd=AQUILA.cost(100))
+                     label_key="quench_times_us", cost_per_task_usd=AQUILA.cost(100),
+                     describe=lambda p: content_hash(as_text(p)))
 # exit; nothing has to stay running
+```
+
+Step 2 prints what you are about to agree to, then asks:
+
+```text
+Paid submission: exp 02 quench scan
+  estimated cost : $3.9000 (upper bound)
+  cost cap       : $5.0000
+  device         : ONLINE, queue 0 normal, 0 priority
+  window         : open, closes Sat 2026-12-19 23:59 UTC (in 2h50m)
+  AWS limit      : none set for this device, so nothing on AWS's side stops a larger spend
+
+Type 'yes' to submit:
 ```
 
 `submit` is yours, so it works with any front end. With the Braket SDK
 directly it is `lambda p: [device.run(p, shots=100).id]`.
+
+`describe` is yours too, and optional. Whatever it returns for an item is
+stored in the manifest beside that item's tasks: return the program's text
+to keep all of it, or `content_hash` of the text to keep a fingerprint. AWS
+does not hand a task's program back, so this is the only record of what was
+sent. `as_text` above stands for whatever text form your programs have: for
+a Braket circuit, `circuit.to_ir(IRType.OPENQASM).source`; for an analog
+program, `program.to_ir().json()`.
 
 Later, from any session:
 
@@ -101,13 +135,45 @@ braket-ledger status arn:aws:braket:us-east-1::device/qpu/quera/Aquila
 braket-ledger pending results\*.pending.json
 ```
 
-`status` takes one or more device ARNs and prints status, queue depth,
-whether the device is inside an execution window now, and when the next
-window starts. `--json` prints the full snapshot instead.
+`status` takes one or more device ARNs. For each it prints the status and
+queue depth, when the open execution window closes or when the next one
+opens, and the spending limit AWS holds for the device, or that none is
+set. `--json` prints the snapshot and the limits as JSON instead; add
+`--calibration` to include the device's calibration figures, which can run
+to hundreds of kilobytes.
 
 `pending` takes one or more manifest files and prints each task's state and
 how many are still pending. It expands wildcards itself, so the command
 above works in PowerShell and cmd as well as in a POSIX shell.
+
+## Set an AWS spending limit
+
+The cap in `confirm_or_exit` is a number your own script passes in. It
+catches a slip. It cannot stop a second terminal, another script, or an AI
+agent that passes a bigger number. AWS can: since November 2025 Braket holds
+an optional spending limit for each device. AWS checks it every time a task
+is created, counts tasks still waiting in the queue, and rejects a task that
+would take the total past the limit.
+
+This package reads that limit, shows it in the prompt, and says so when
+there is none. It never creates or changes one, because that is a decision
+about your account. To set one yourself:
+
+```powershell
+aws braket create-spending-limit --region us-east-1 `
+    --device-arn arn:aws:braket:us-east-1::device/qpu/quera/Aquila `
+    --spending-limit 50
+```
+
+A limit belongs to one device in one region, so use the region in the
+device's ARN. `aws braket create-spending-limit help` describes
+`--time-period`, which makes a limit cover a set period. AWS says simulators
+do not support spending limits, and its guide says a limit does not cover
+notebooks, the instance time of hybrid jobs, or reservations.
+
+If an agent or a scheduled job submits for you, give it credentials that
+may not call `braket:CreateSpendingLimit`, `braket:UpdateSpendingLimit` or
+`braket:DeleteSpendingLimit`. Then the limit stays yours to set.
 
 ## Reference
 
@@ -118,16 +184,26 @@ shown.
 
 | Name | What it does |
 |---|---|
-| `Pricing(name, task_usd, shot_usd, as_of)` | Per-task and per-shot fees in USD, with the date they were last checked. `Pricing.cost(shots, n_tasks=1)` returns `n_tasks * (task_usd + shot_usd * shots)`. |
-| `AQUILA`, `RIGETTI_CEPHEUS`, `IONQ_FORTE_1` | Three built-in `Pricing` entries. Treat them as examples and check `as_of`; prices change. |
-| `estimate_cost_usd(shots, n_tasks=1, pricing=AQUILA)` | The same sum as a plain function. |
-| `confirm_or_exit(cost_usd, max_cost_usd, assume_yes=False, description="", prompt=...)` | Exits if the estimate is over the cap, then asks the user to type `yes`. The cap is checked first and always: `assume_yes` skips the prompt, never the cap. Any answer other than `yes` exits. |
+| `Pricing(name, task_usd, shot_usd, as_of, mitigated_min_shots=None)` | Per-task and per-shot fees in USD, with the date they were last checked. |
+| `Pricing.cost(shots, n_tasks=1, error_mitigation=False)` | `n_tasks * (task_usd + shot_usd * shots)`: separate tasks of `shots` shots each. With `error_mitigation=True` it raises `ValueError` when `shots` is under `mitigated_min_shots`, because AWS fails such a task instead of running it. |
+| `Pricing.program_set_cost(shots, n_programs)` | The cost of `n_programs` programs of `shots` shots each, sent as program sets. A program set is one task holding up to 100 programs, so it pays one task fee where separate tasks would pay one each. Gate-model devices only. |
+| `Pricing.listed_price_warning(snapshot)` | A sentence if the snapshot lists a per-shot price other than `shot_usd`; `None` if they agree or the snapshot lists none. |
+| `AQUILA`, `RIGETTI_CEPHEUS`, `IONQ_FORTE_1`, `IONQ_FORTE_ENTERPRISE_1`, `IQM_GARNET`, `IQM_EMERALD`, `AQT_IBEX_Q1` | Built-in `Pricing` entries for the seven QPUs on Braket on the date in `as_of`. Treat them as examples; prices change. The two IonQ entries carry the 2,500-shot minimum for error mitigation. |
+| `estimate_cost_usd(shots, n_tasks=1, pricing=AQUILA)` | `pricing.cost(shots, n_tasks)` as a plain function. |
+| `confirm_or_exit(cost_usd, max_cost_usd, assume_yes=False, description="", prompt=..., device=None, spending_limits=None, pricing=None)` | Exits if the estimate is over the cap, prints what is being agreed to, then asks the user to type `yes`. The cap is checked first and always: `assume_yes` skips the question, never the cap. Any answer other than `yes` exits. `device` (a snapshot) adds the queue and the window; `spending_limits` (the result of the function below) adds AWS's limit; `pricing`, with `device`, warns when the device lists a different per-shot price. Those three only inform. |
+
+### `limits`
+
+| Name | What it does |
+|---|---|
+| `spending_limits(device_arn, client=None)` | Returns a dict with `device_arn`, `read_utc` and `limits`: one entry for each limit AWS holds for the device, with `limit_usd`, `spent_usd`, `queued_usd`, `remaining_usd`, `period_start_utc` and `period_end_utc`. An empty list means no limit is set. Free, and it changes nothing. It never raises: a failure is recorded under `error`. `client` is a boto3 Braket client; the default is one for the device's region. |
+| `describe_limits(found, cost_usd=None, now=None)` | What `spending_limits` found, as the lines the prompt prints. With `cost_usd` it adds a warning when the estimate is more than what is left. |
 
 ### `manifest`
 
 | Name | What it does |
 |---|---|
-| `submit_with_manifest(items, submit, manifest, path, label_key="labels", cost_per_task_usd=None)` | Calls `submit(item)` for each `(label, item)` and rewrites `path` after every one. Returns the manifest as written. If a submission raises (including Ctrl+C), the file still lists every task sent before it, and the exception propagates. Nothing is written if the first submission fails. Raises `FileExistsError` before submitting anything if `path` already exists. |
+| `submit_with_manifest(items, submit, manifest, path, label_key="labels", cost_per_task_usd=None, describe=None, provenance=True)` | Calls `submit(item)` for each `(label, item)` and rewrites `path` after every one. Returns the manifest as written. If a submission raises (including Ctrl+C), the file still lists every task sent before it, and the exception propagates. Nothing is written if the first submission fails. `describe(item)` is called before each submission and its result is stored under `programs`. Raises `FileExistsError` before submitting anything if `path` already exists, and `TypeError` before submitting an item whose label or description cannot be written as JSON. |
 | `fetch_manifest(manifest, load_task=...)` | Looks up every task and returns a list of `FetchedTask`. Results are downloaded only when no task is still queued or running. |
 | `FetchedTask` | `arn`, `label`, `state`, `result`. `result` is the task's result object when the task is `COMPLETED` and every task is terminal; otherwise `None`. |
 | `TERMINAL_STATES` | `("COMPLETED", "FAILED", "CANCELLED")`. |
@@ -139,38 +215,61 @@ shown.
 
 | Name | What it does |
 |---|---|
-| `snapshot(arn, load_device=None)` | Returns a dict with `arn` and `read_utc`, plus whichever of `status`, `is_available`, `queue`, `execution_windows_utc`, `listed_cost`, `performance` and `qubit_count` the device reports. It never raises: a failure is recorded under `error`, so a submission can still go ahead. |
-| `in_window(windows, now=None)` | Whether `now` (UTC) falls inside any window in a snapshot's `execution_windows_utc`. |
+| `snapshot(arn, load_device=None, calibration=True)` | Returns a dict with `arn` and `read_utc`, plus whichever of `status`, `is_available`, `queue`, `execution_windows_utc`, `listed_cost`, `shots_range`, `properties_updated_utc`, `qubit_count`, `performance` and `calibration` the device reports. `performance` is what QuEra's analog device publishes; `calibration` holds the `standardized` and `provider` sections a gate-model device publishes. It never raises: a failure is recorded under `error`, so a submission can still go ahead. |
+| `in_window(windows, now=None)` | Whether `now` falls inside any window in a snapshot's `execution_windows_utc`. |
 | `next_window(windows, now=None)` | Start of the next window at or after `now`, looking up to a week ahead. Returns `now` if already inside one, and `None` if the list is empty. |
+| `window_closes(windows, now=None)` | The last second of the window that is open at `now`. Windows that follow one another without a gap count as one. `None` if no window is open, or if the device stays open all week. |
+| `describe_device(snapshot, now=None)` | A snapshot as the lines the prompt prints: status, queue, and when the window closes or next opens. |
+
+### `provenance`
+
+| Name | What it does |
+|---|---|
+| `provenance(repo=None, packages=...)` | Returns a dict with `python`, `packages` (the versions of the quantum packages that are installed) and `git` (`commit`, and `dirty`: whether a tracked file has uncommitted changes). `repo` is any directory inside the repository; the default is the current directory. It never raises: outside a repository the reason is recorded under `git_error`. |
+| `content_hash(content)` | `sha256:` followed by the hex digest of a string or bytes. |
 
 ### `records`
 
 | Name | What it does |
 |---|---|
-| `write_record(results_dir, stem, record, arrays=None, array_key="shots_npy")` | Writes `<stem>_<timestamp>.json` and returns its path. Arrays of equal shape are stacked into one `.shots.npy`; otherwise each goes into a `.shots.npz` under keys `t00`, `t01`, and so on. The record gains `timestamp_utc` and, when arrays are given, `array_key` naming the sibling file. |
+| `write_record(results_dir, stem, record, arrays=None, array_key="shots_npy")` | Writes `<stem>_<timestamp>.json` and returns its path. An existing record is never replaced: if the name is taken, `-2`, `-3` and so on is added. Arrays of equal shape are stacked into one `.shots.npy`; otherwise each goes into a `.shots.npz` under keys `t00`, `t01`, and so on. The record gains `timestamp_utc` and, when arrays are given, `array_key` naming the sibling file. |
 | `braket_ledger.records.load_arrays(record_path, array_key="shots_npy")` | The raw arrays a record points to, one per point. |
 
 ## What a manifest looks like
 
 Everything you pass in `manifest` is kept. `submit_with_manifest` adds
-`task_arns`, `label_key`, the labels under that key, and
-`estimated_cost_usd` when `cost_per_task_usd` is given. In this example the
-device snapshot is shortened and the account ID is a placeholder.
+`manifest_version`, `provenance`, `task_arns`, `label_key`, the labels under
+that key, `programs` when `describe` is given, and `estimated_cost_usd` when
+`cost_per_task_usd` is given. The labels, the ARNs and the programs line up:
+the third entry of each belongs to the third task. In this example the
+device snapshot, the package list and the hashes are shortened, and the
+account ID is a placeholder.
 
 ```json
 {
   "experiment": "02_pxp",
   "params": {"shots": 100},
   "device": {"arn": "arn:aws:braket:us-east-1::device/qpu/quera/Aquila", "status": "ONLINE"},
+  "manifest_version": 2,
+  "provenance": {
+    "python": "3.13.1",
+    "packages": {"braket-ledger": "0.2.0", "amazon-braket-sdk": "1.127.3"},
+    "git": {"commit": "d62f8c9a1b0e4c7f9a3d5e6b8c0f2a4d6e8b0c1d", "dirty": false}
+  },
   "task_arns": [
     "arn:aws:braket:us-east-1:123456789012:quantum-task/0f8fad5b-d9cb-469f-a165-70867728950e",
     "arn:aws:braket:us-east-1:123456789012:quantum-task/7c9e6679-7425-40de-944b-e07fc1f90ae7"
   ],
   "label_key": "quench_times_us",
   "quench_times_us": [0.1, 0.3],
+  "programs": ["sha256:ba7816bf...", "sha256:cb8379ac..."],
   "estimated_cost_usd": 2.6
 }
 ```
+
+Manifests written before version 0.2.0 have no `manifest_version`,
+`provenance` or `programs`. Everything else is the same, and
+`fetch_manifest` reads both.
 
 ## Things to know
 
@@ -185,12 +284,34 @@ device snapshot is shortened and the account ID is a placeholder.
 - **`confirm_or_exit` ends the process.** It calls `sys.exit` with a
   message, which is what a submission script wants. Catch `SystemExit` if
   you call it from something longer-lived.
-- **Execution windows are compared within one UTC day.** `in_window` and
-  `next_window` never match a window whose end time is earlier than its
-  start time.
-- **Prices are examples.** The built-in entries were reconciled against
-  bills on the date in `as_of`. Pass your own `Pricing` for anything that
-  matters.
+- **The estimate is an upper bound, for on-demand tasks only.** A task that
+  fails or is cancelled costs less than its estimate; AWS's own cost tracker
+  counts such a task as zero. Three things are not modelled at all:
+  reservations, which bill by the hour in place of task and shot fees;
+  simulators, which bill by the minute; and the instance time of a hybrid
+  job.
+- **Prices are examples.** The built-in entries were read from the Braket
+  pricing page on the date in `as_of` and checked that day against the
+  per-shot price each device lists. Three of them (Aquila, Cepheus and
+  Forte-1) have also been reconciled against bills. Pass your own `Pricing`
+  for anything that matters, and pass `pricing` and `device` to
+  `confirm_or_exit` to be warned when the two disagree.
+- **Windows come from the device and are in UTC.** A device that is not
+  `ONLINE` is never reported as open, whatever its schedule says. The prompt
+  shows the queue depth and makes no guess at how long the queue will take.
+- **A gate-model device's calibration can be large.** On 2026-12-19 the
+  snapshot of Rigetti Cepheus-1-108Q was about 250 KB, nearly all of it
+  calibration, and a manifest that holds it is rewritten after every
+  submission. That is the price of keeping figures AWS does not keep. Pass
+  `calibration=False` to `snapshot` to leave them out.
+- **Provenance is read from the current directory.** `submit_with_manifest`
+  runs `git` there to record the commit and whether tracked files have
+  uncommitted changes. It reads no user name, host name, path or remote URL.
+  Pass `provenance=False` to skip it.
+- **Unattended runs still leave a trail.** `assume_yes=True` skips the
+  question, never the cap, and what was approved is printed either way, so
+  it is in the log. The cap is only as good as whoever passes it; see
+  [Set an AWS spending limit](#set-an-aws-spending-limit).
 
 ## Development
 

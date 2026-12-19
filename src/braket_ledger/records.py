@@ -27,6 +27,9 @@ def write_record(
 ) -> Path:
     """Write `<stem>_<timestamp>.json`, plus the arrays as `.npy` or `.npz`.
 
+    An existing record is never replaced: if the name is taken, `-2`, `-3`
+    and so on is added to it.
+
     Equal-shaped arrays are stacked into one `.npy`; otherwise each goes
     into a `.npz` under keys `t00`, `t01`, ... (hardware runs often keep a
     different number of shots per point). The record gains `timestamp_utc`
@@ -37,7 +40,12 @@ def write_record(
     results_dir.mkdir(parents=True, exist_ok=True)
     rec = dict(record)
     rec.setdefault("timestamp_utc", utc_stamp())
-    out = results_dir / f"{stem}_{rec['timestamp_utc'].replace(':', '-')}.json"
+    name = f"{stem}_{rec['timestamp_utc'].replace(':', '-')}"
+    out = results_dir / f"{name}.json"
+    n = 2
+    while out.exists():  # two records in one second: keep both
+        out = results_dir / f"{name}-{n}.json"
+        n += 1
     if arrays:
         import numpy as np
 

@@ -1,5 +1,5 @@
 """
-    braket-ledger status <device-arn> [...]      snapshot, window and queue, read-only
+    braket-ledger status <device-arn> [...]      queue, window and AWS spending limit
     braket-ledger pending <manifest.json> [...]  task states for submitted manifests
 
 Both are free. Neither submits anything.
@@ -12,10 +12,10 @@ import glob
 import json
 import os
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
-from .device import in_window, next_window, snapshot
+from .device import describe_device, snapshot
+from .limits import describe_limits, spending_limits
 from .manifest import fetch_manifest, load_manifest, n_pending, print_states
 
 
@@ -33,28 +33,26 @@ def _expand(patterns: list[str]) -> list[Path]:
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="braket-ledger", description=__doc__.strip().splitlines()[-1])
     sub = p.add_subparsers(dest="cmd", required=True)
-    st = sub.add_parser("status", help="device status, queue, windows (read-only)")
+    st = sub.add_parser("status", help="device queue, window, AWS spending limit (read-only)")
     st.add_argument("arns", nargs="+")
-    st.add_argument("--json", action="store_true", help="print the full snapshot")
+    st.add_argument("--json", action="store_true", help="print the snapshot and the limits as JSON")
+    st.add_argument(
+        "--calibration",
+        action="store_true",
+        help="with --json, include the device's calibration figures (can be very long)",
+    )
     pe = sub.add_parser("pending", help="task states for manifests (read-only)")
     pe.add_argument("manifests", nargs="+", help="manifest files; wildcards are expanded")
     args = p.parse_args(argv)
 
     if args.cmd == "status":
-        now = datetime.now(timezone.utc)
         for arn in args.arns:
-            snap = snapshot(arn)
+            snap = snapshot(arn, calibration=args.json and args.calibration)
+            limits = spending_limits(arn)
             if args.json:
-                print(json.dumps(snap, indent=2))
-                continue
-            windows = snap.get("execution_windows_utc", [])
-            nxt = next_window(windows, now) if windows else None
-            print(
-                f"{arn}\n  status {snap.get('status', '?')}, queue {snap.get('queue', '?')}, "
-                f"in window now: {in_window(windows, now) if windows else 'unknown'}"
-                + (f", next window {nxt.isoformat(timespec='minutes')}" if nxt else "")
-                + (f"\n  error: {snap['error']}" if "error" in snap else "")
-            )
+                print(json.dumps({**snap, "spending_limits": limits}, indent=2))
+            else:
+                print("\n".join([arn, *describe_device(snap), *describe_limits(limits)]))
     else:
         for m in _expand(args.manifests):
             tasks = fetch_manifest(load_manifest(m), load_task=_state_only)
