@@ -15,12 +15,17 @@ The two AWS touchpoints are injected: `submit(item) -> list[str]` returns the
 ARNs for one item, and `load_task(arn)` returns something with `.state()`
 and `.result()` (an `AwsQuantumTask`). Result parsing is the caller's job,
 because it depends on the device paradigm.
+
+When something else does the submitting (the PennyLane plugin, a Qiskit
+provider, a call that only returns once the result is back), use
+`open_manifest` and call `.record(arn)` as each task is created.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import threading
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -83,13 +88,7 @@ def submit_with_manifest(
             f"{path} already exists and may list tasks that are already paid for. "
             "Nothing was submitted. Use a new path for each submission."
         )
-    out = dict(manifest)
-    out["manifest_version"] = MANIFEST_VERSION
-    if provenance:
-        out.setdefault("provenance", _provenance())
-    out["task_arns"] = []
-    out["label_key"] = label_key
-    out[label_key] = []
+    out = _start(manifest, label_key, provenance)
     if describe is not None:
         out["programs"] = []
     json.dumps(out)  # a manifest that cannot be saved must fail here, before anything is sent
@@ -126,6 +125,134 @@ def submit_with_manifest(
             raise
         print(f"submitted {label!r} -> {arns}")
     return out
+
+
+def _start(manifest: dict[str, Any], label_key: str, provenance: bool) -> dict[str, Any]:
+    out = dict(manifest)
+    out["manifest_version"] = MANIFEST_VERSION
+    if provenance:
+        out.setdefault("provenance", _provenance())
+    out["task_arns"] = []
+    out["label_key"] = label_key
+    out[label_key] = []
+    return out
+
+
+def _saveable(value: Any) -> Any:
+    """`value` if JSON can hold it, else its `repr`."""
+    try:
+        json.dumps(value)
+    except (TypeError, ValueError):
+        return repr(value)
+    return value
+
+
+class OpenManifest:
+    """A manifest on disk that tasks are added to as they are created.
+
+    Made by `open_manifest`. `manifest` is what the file holds; `path` is
+    where it is.
+    """
+
+    def __init__(
+        self,
+        path: Path,
+        manifest: dict[str, Any],
+        label_key: str,
+        cost_per_task_usd: float | None,
+    ) -> None:
+        self.path = path
+        self.manifest = manifest
+        self._label_key = label_key
+        self._cost_per_task_usd = cost_per_task_usd
+        self._lock = threading.Lock()
+
+    def record(self, arns: str | Iterable[str], label: Any = None, described: Any = None) -> None:
+        """Add one task ARN, or several, and rewrite the file before returning.
+
+        An ARN already in the manifest is skipped, so this can be called on
+        every report of a task, not only the first. It can be called from
+        several threads. `described` is stored under `programs`, beside the
+        task, as in `submit_with_manifest`.
+
+        The task already exists when this is called, so nothing here refuses
+        it: a label or description that JSON cannot hold is stored as its
+        `repr`. The ARNs themselves are not printed, because an ARN contains
+        the AWS account id and a run's output is often kept.
+
+        If the file cannot be written, the ARNs are printed and the error is
+        raised. Inside an SDK callback, catch it: raising there ends the
+        caller's wait for a task that is still running and still billed.
+        """
+        wanted = [arns] if isinstance(arns, str) else list(arns)
+        with self._lock:
+            out = self.manifest
+            new = [a for a in dict.fromkeys(wanted) if a not in out["task_arns"]]
+            if not new:
+                return
+            before = len(out["task_arns"])
+            out["task_arns"].extend(new)
+            out[self._label_key].extend([_saveable(label)] * len(new))
+            if described is not None or "programs" in out:
+                out.setdefault("programs", [None] * before).extend(
+                    [_saveable(described)] * len(new)
+                )
+            if self._cost_per_task_usd is not None:
+                out["estimated_cost_usd"] = round(
+                    self._cost_per_task_usd * len(out["task_arns"]), 6
+                )
+            try:
+                _replace(self.path, json.dumps(out, indent=2))
+            except BaseException:
+                print(
+                    f"\nCould not write {self.path}. Created but NOT in the manifest: {new}. "
+                    "Keep these ARNs: they are the only record of tasks already sent."
+                )
+                raise
+            total = len(out["task_arns"])
+            print(
+                f"recorded {len(new)} task{'' if len(new) == 1 else 's'} in {self.path} "
+                f"({total} so far)"
+            )
+
+
+def open_manifest(
+    manifest: dict[str, Any],
+    path: Path | str,
+    label_key: str = "labels",
+    cost_per_task_usd: float | None = None,
+    provenance: bool = True,
+) -> OpenManifest:
+    """Start a manifest for tasks that something else submits.
+
+    `submit_with_manifest` needs to make each submission itself. Use this
+    when it cannot: the PennyLane plugin, a Qiskit provider, or any call
+    that returns only once the result is back. The file is written here,
+    with no tasks yet, so a path that cannot be written fails before
+    anything is spent. Call `.record(arn)` on what this returns as each task
+    is created; with the Braket SDK, a `braket.tracking.Tracker` subclass
+    sees every task's ARN in `receive_event` the moment it exists.
+
+    Open it after the confirmation prompt and just before submitting, with a
+    new path for each run. `manifest` is copied and gains the same keys as
+    in `submit_with_manifest`.
+
+    Raises `FileExistsError` if `path` already exists, and `TypeError` if
+    the manifest cannot be written as JSON. Neither leaves a file behind.
+    """
+    path = Path(path)
+    out = _start(manifest, label_key, provenance)
+    text = json.dumps(out, indent=2)  # a manifest that cannot be saved fails here, before a file
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(path, "x", encoding="utf-8") as f:
+            f.write(text)
+    except FileExistsError:
+        raise FileExistsError(
+            f"{path} already exists and may list tasks that are already paid for. "
+            "Nothing was recorded. Use a new path for each submission."
+        ) from None
+    return OpenManifest(path, out, label_key, cost_per_task_usd)
 
 
 def _replace(path: Path, text: str) -> None:

@@ -40,8 +40,10 @@ from .limits import describe_limits, spending_limits
 from .manifest import (
     TERMINAL_STATES,
     FetchedTask,
+    OpenManifest,
     fetch_manifest,
     n_pending,
+    open_manifest,
     print_states,
     submit_with_manifest,
 )
@@ -59,6 +61,7 @@ __all__ = [
     "RIGETTI_CEPHEUS",
     "TERMINAL_STATES",
     "FetchedTask",
+    "OpenManifest",
     "Pricing",
     "confirm_or_exit",
     "content_hash",
@@ -69,6 +72,7 @@ __all__ = [
     "in_window",
     "n_pending",
     "next_window",
+    "open_manifest",
     "print_states",
     "provenance",
     "snapshot",
