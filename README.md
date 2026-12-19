@@ -125,6 +125,38 @@ if not n_pending(tasks):
 Result parsing is deliberately yours: it depends on the device paradigm
 (Aquila's AHS results encode 1 = ground; gate devices return counts).
 
+### When something else submits
+
+`submit_with_manifest` has to make each submission itself. Sometimes it
+cannot: the PennyLane plugin and the Qiskit provider submit inside their own
+calls, and a call that waits for the result returns hours later, long after
+a receipt was needed. For that, open the manifest first and record each task
+as it is created:
+
+```python
+from braket.tracking import Tracker
+from braket_ledger import open_manifest
+
+receipt = open_manifest({"experiment": "parity on Garnet", "device": device},
+                        Path("results/garnet.pending.json"))   # written now, with no tasks yet
+
+class Receipts(Tracker):                      # the SDK reports every task it creates
+    def receive_event(self, event):
+        try:
+            receipt.record(event.arn, label="test split")
+        except Exception as exc:              # a receipt problem must not end the wait
+            print(f"ledger: {exc}")
+        super().receive_event(event)
+
+with Receipts():
+    predictions = circuit(inputs)             # the plugin submits here and waits
+```
+
+The file exists before anything is sent, and each task is in it the moment
+the SDK has an ARN for it. If the process dies during the wait, the task
+still runs and is still billed, and `fetch_manifest` collects it later.
+`record` skips an ARN it already has, so it is safe to call on every event.
+
 ## Command line
 
 Two read-only commands. Neither submits anything, and neither downloads
@@ -204,6 +236,8 @@ shown.
 | Name | What it does |
 |---|---|
 | `submit_with_manifest(items, submit, manifest, path, label_key="labels", cost_per_task_usd=None, describe=None, provenance=True)` | Calls `submit(item)` for each `(label, item)` and rewrites `path` after every one. Returns the manifest as written. If a submission raises (including Ctrl+C), the file still lists every task sent before it, and the exception propagates. Nothing is written if the first submission fails. `describe(item)` is called before each submission and its result is stored under `programs`. Raises `FileExistsError` before submitting anything if `path` already exists, and `TypeError` before submitting an item whose label or description cannot be written as JSON. |
+| `open_manifest(manifest, path, label_key="labels", cost_per_task_usd=None, provenance=True)` | For tasks that something else submits. Writes `path` straight away, with no tasks yet, and returns an `OpenManifest`. Raises `FileExistsError` if `path` already exists and `TypeError` if the manifest cannot be written as JSON; neither leaves a file behind. |
+| `OpenManifest.record(arns, label=None, described=None)` | Adds one ARN or several and rewrites the file before returning. Skips an ARN already recorded. Safe to call from several threads. A label or description that JSON cannot hold is stored as its `repr`, because the task already exists. Prints how many tasks were recorded, not their ARNs. If the file cannot be written it prints the ARNs and raises. `.manifest` is what the file holds and `.path` is where it is. |
 | `fetch_manifest(manifest, load_task=...)` | Looks up every task and returns a list of `FetchedTask`. Results are downloaded only when no task is still queued or running. |
 | `FetchedTask` | `arn`, `label`, `state`, `result`. `result` is the task's result object when the task is `COMPLETED` and every task is terminal; otherwise `None`. |
 | `TERMINAL_STATES` | `("COMPLETED", "FAILED", "CANCELLED")`. |
@@ -237,13 +271,13 @@ shown.
 
 ## What a manifest looks like
 
-Everything you pass in `manifest` is kept. `submit_with_manifest` adds
-`manifest_version`, `provenance`, `task_arns`, `label_key`, the labels under
-that key, `programs` when `describe` is given, and `estimated_cost_usd` when
-`cost_per_task_usd` is given. The labels, the ARNs and the programs line up:
-the third entry of each belongs to the third task. In this example the
-device snapshot, the package list and the hashes are shortened, and the
-account ID is a placeholder.
+Everything you pass in `manifest` is kept. `submit_with_manifest` and
+`open_manifest` add `manifest_version`, `provenance`, `task_arns`,
+`label_key`, the labels under that key, `programs` when a description is
+given, and `estimated_cost_usd` when `cost_per_task_usd` is given. The
+labels, the ARNs and the programs line up: the third entry of each belongs
+to the third task. In this example the device snapshot, the package list and
+the hashes are shortened, and the account ID is a placeholder.
 
 ```json
 {
@@ -273,8 +307,9 @@ Manifests written before version 0.2.0 have no `manifest_version`,
 
 ## Things to know
 
-- **An existing manifest is never replaced.** `submit_with_manifest` raises
-  `FileExistsError` before submitting anything if `path` already exists,
+- **An existing manifest is never replaced.** `submit_with_manifest` and
+  `open_manifest` raise `FileExistsError` before anything is sent if `path`
+  already exists,
   because that file may be the only record of tasks you have already paid
   for. Use a new path for each submission, for example one with a timestamp
   in the name.

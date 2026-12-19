@@ -36,6 +36,11 @@ on 2026-12-19.
   takes `describe` to store each program, or a hash of it, beside its tasks.
 - `braket-ledger status` prints when the window closes or next opens, and
   AWS's spending limit. `--calibration` adds calibration to `--json`.
+- `open_manifest`, for tasks that something else submits: the PennyLane
+  plugin, a Qiskit provider, or any call that returns only once the result
+  is back. It writes the manifest before anything is sent, and
+  `.record(arn)` adds each task as it is created. The README shows how to
+  call it from a Braket SDK tracker.
 
 ### Changed
 
