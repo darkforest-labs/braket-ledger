@@ -50,7 +50,7 @@ from .manifest import (
 from .provenance import content_hash, provenance
 from .records import write_record
 
-__version__ = "0.1.2"
+__version__ = "0.2.0"
 __all__ = [
     "AQT_IBEX_Q1",
     "AQUILA",

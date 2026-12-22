@@ -1,6 +1,6 @@
 # Contributing
 
-This is a small package with one in-house consumer so far. Issues and pull
+This is a small package with two in-house consumers so far. Issues and pull
 requests are welcome; for anything larger than a bug fix, open an issue
 first so the change can be discussed before you write it.
 

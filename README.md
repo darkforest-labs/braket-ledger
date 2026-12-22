@@ -390,7 +390,7 @@ run as a hardware result.
 
 ## Status
 
-Alpha. One in-house consumer so far. The API may change before 1.0. MIT
+Alpha. Two in-house consumers so far. The API may change before 1.0. MIT
 licensed.
 
 ---
