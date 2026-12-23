@@ -26,7 +26,10 @@ This is a small project, so allow some time for a reply. Fixes are made on
 - **Task ARNs contain your AWS account ID.** Every manifest, and every
   record built from one, carries those ARNs. An account ID is not a
   credential, but check that you are content to publish it before you
-  commit manifests or records to a public repository.
+  commit manifests or records to a public repository. What the package
+  prints has the account number masked, except when a task exists and its
+  manifest could not be written: then the ARN is printed in full, because
+  the screen is the only record of it.
 - **Records are loaded with NumPy.** `load_arrays` reads `.npy` and `.npz`
   files with NumPy's default settings, which refuse pickled objects. Treat
   record files from someone else as untrusted data all the same.

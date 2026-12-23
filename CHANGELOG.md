@@ -7,6 +7,25 @@ version is below 1.0, a minor release may change the API.
 
 ## [Unreleased]
 
+### Added
+
+- `mask_account(text)` replaces the account number in every AWS ARN in
+  `text` with `XXXXXXXXXXXX`, for lines of your own that print a task ARN.
+- `print_states(tasks, show_account=True)` and
+  `braket-ledger pending --show-account` print task ARNs in full.
+
+### Changed
+
+- Task ARNs are printed with the AWS account number masked, as in
+  `arn:aws:braket:us-east-1:XXXXXXXXXXXX:quantum-task/0f8fad5b-...`. This
+  covers `print_states`, `braket-ledger pending`, and the line
+  `submit_with_manifest` prints for each item. Manifests and return values
+  still hold every ARN in full. When a task exists and its manifest cannot
+  be written, the ARN is still printed in full, because the screen is then
+  the only record of it.
+- The package installs on Python 3.14 and later: `requires-python` no
+  longer has an upper limit. CI tests Python 3.10 to 3.14.
+
 ## [0.2.0] - 2026-12-21
 
 Prices, device listings and the spending-limit API were checked against AWS
