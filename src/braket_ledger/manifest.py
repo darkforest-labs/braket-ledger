@@ -19,12 +19,17 @@ because it depends on the device paradigm.
 When something else does the submitting (the PennyLane plugin, a Qiskit
 provider, a call that only returns once the result is back), use
 `open_manifest` and call `.record(arn)` as each task is created.
+
+A task ARN contains the AWS account number. The manifest holds each ARN in
+full; what is printed has the account number masked (`mask_account`), except
+when a task exists and its manifest could not be written.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -35,6 +40,8 @@ from .provenance import provenance as _provenance
 
 TERMINAL_STATES = ("COMPLETED", "FAILED", "CANCELLED")
 MANIFEST_VERSION = 2  # files written before 0.2.0 carry no version and count as 1
+# arn:<partition>:<service>:<region>:<account>:... with the account as twelve digits
+_ACCOUNT_IN_ARN = re.compile(r"(arn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:)\d{12}(?=:)")
 
 
 @dataclass(frozen=True)
@@ -43,6 +50,20 @@ class FetchedTask:
     label: Any
     state: str
     result: Any  # the task's result object when COMPLETED and all tasks are terminal; else None
+
+
+def mask_account(text: str) -> str:
+    """`text` with the account number in every AWS ARN replaced by twelve X's.
+
+    A task ARN contains the number of the AWS account that owns the task,
+    and what a run prints is often kept, pasted or published. Everything
+    else stays as it was, so the task can still be matched to its manifest:
+    `arn:aws:braket:us-east-1:XXXXXXXXXXXX:quantum-task/0f8fad5b-...`.
+
+    Only a number in the account position of an ARN is replaced. A device
+    ARN has none, and a twelve-digit number anywhere else is left alone.
+    """
+    return _ACCOUNT_IN_ARN.sub(r"\g<1>" + "X" * 12, text)
 
 
 def load_braket_task(arn: str) -> Any:
@@ -76,6 +97,11 @@ def submit_with_manifest(
 
     Unless `provenance` is false or `manifest` already has a `provenance`
     entry, the git commit and package versions are recorded under that key.
+
+    One line is printed for each item, with the account number in its ARNs
+    masked as in `mask_account`. The file and the returned manifest hold the
+    ARNs in full. If the file cannot be written after a submission, the ARNs
+    are printed in full, because the screen is then the only record of them.
 
     Raises `FileExistsError` before anything is submitted if `path` already
     exists: an existing manifest may be the only record of tasks that are
@@ -123,7 +149,7 @@ def submit_with_manifest(
                 f"{arns}. Keep these ARNs: they are the only record of tasks already sent."
             )
             raise
-        print(f"submitted {label!r} -> {arns}")
+        print(f"submitted {label!r} -> {mask_account(str(arns))}")
     return out
 
 
@@ -317,11 +343,17 @@ def n_pending(tasks: Sequence[TaskLike]) -> int:
     return sum(1 for t in tasks if t.state not in TERMINAL_STATES)
 
 
-def print_states(tasks: Sequence[TaskLike]) -> None:
+def print_states(tasks: Sequence[TaskLike], show_account: bool = False) -> None:
+    """Print one line per task: label, state, ARN.
+
+    The account number in each ARN is masked as in `mask_account`, unless
+    `show_account` is true. The manifest holds every ARN in full.
+    """
     for t in tasks:
         text = f"{t.label:.4g}" if isinstance(t.label, float) else str(t.label)
         label = "" if t.label is None else f"{text:<8} "
-        print(f"  {label}{t.state:<10} {t.arn}")
+        arn = t.arn if show_account else mask_account(t.arn)
+        print(f"  {label}{t.state:<10} {arn}")
 
 
 def load_manifest(path: Path) -> dict[str, Any]:

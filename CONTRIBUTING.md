@@ -16,7 +16,7 @@ pip install -e ".[dev]"
 
 ## Checks
 
-CI runs these four commands on Python 3.10 to 3.13. Run them before you
+CI runs these four commands on Python 3.10 to 3.14. Run them before you
 push.
 
 ```powershell

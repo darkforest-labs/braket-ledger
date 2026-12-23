@@ -3,7 +3,7 @@
 [![ci](https://github.com/darkforest-labs/braket-ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/darkforest-labs/braket-ledger/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/braket-ledger.svg)](https://pypi.org/project/braket-ledger/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/darkforest-labs/braket-ledger/blob/main/LICENSE)
-![Python 3.10 to 3.13](https://img.shields.io/badge/python-3.10%20to%203.13-blue.svg)
+![Python 3.10 to 3.14](https://img.shields.io/badge/python-3.10%20to%203.14-blue.svg)
 
 Keep the receipts for paid, queued quantum tasks on AWS Braket.
 
@@ -43,8 +43,8 @@ instead:
 pip install "braket-ledger[aws] @ git+https://github.com/darkforest-labs/braket-ledger"
 ```
 
-Python 3.10 to 3.13. The base package has no dependencies; the extras add
-what each part needs:
+Python 3.10 or later; the tests run on 3.10 to 3.14. The base package has
+no dependencies; the extras add what each part needs:
 
 | Extra | Adds | Needed for |
 |---|---|---|
@@ -176,7 +176,9 @@ to hundreds of kilobytes.
 
 `pending` takes one or more manifest files and prints each task's state and
 how many are still pending. It expands wildcards itself, so the command
-above works in PowerShell and cmd as well as in a POSIX shell.
+above works in PowerShell and cmd as well as in a POSIX shell. Each task's
+ARN is printed with the AWS account number masked; `--show-account` prints
+it in full.
 
 ## Set an AWS spending limit
 
@@ -235,14 +237,15 @@ shown.
 
 | Name | What it does |
 |---|---|
-| `submit_with_manifest(items, submit, manifest, path, label_key="labels", cost_per_task_usd=None, describe=None, provenance=True)` | Calls `submit(item)` for each `(label, item)` and rewrites `path` after every one. Returns the manifest as written. If a submission raises (including Ctrl+C), the file still lists every task sent before it, and the exception propagates. Nothing is written if the first submission fails. `describe(item)` is called before each submission and its result is stored under `programs`. Raises `FileExistsError` before submitting anything if `path` already exists, and `TypeError` before submitting an item whose label or description cannot be written as JSON. |
+| `submit_with_manifest(items, submit, manifest, path, label_key="labels", cost_per_task_usd=None, describe=None, provenance=True)` | Calls `submit(item)` for each `(label, item)` and rewrites `path` after every one. Returns the manifest as written. If a submission raises (including Ctrl+C), the file still lists every task sent before it, and the exception propagates. Nothing is written if the first submission fails. `describe(item)` is called before each submission and its result is stored under `programs`. Prints one line per item, with the account number in its ARNs masked. Raises `FileExistsError` before submitting anything if `path` already exists, and `TypeError` before submitting an item whose label or description cannot be written as JSON. |
 | `open_manifest(manifest, path, label_key="labels", cost_per_task_usd=None, provenance=True)` | For tasks that something else submits. Writes `path` straight away, with no tasks yet, and returns an `OpenManifest`. Raises `FileExistsError` if `path` already exists and `TypeError` if the manifest cannot be written as JSON; neither leaves a file behind. |
 | `OpenManifest.record(arns, label=None, described=None)` | Adds one ARN or several and rewrites the file before returning. Skips an ARN already recorded. Safe to call from several threads. A label or description that JSON cannot hold is stored as its `repr`, because the task already exists. Prints how many tasks were recorded, not their ARNs. If the file cannot be written it prints the ARNs and raises. `.manifest` is what the file holds and `.path` is where it is. |
 | `fetch_manifest(manifest, load_task=...)` | Looks up every task and returns a list of `FetchedTask`. Results are downloaded only when no task is still queued or running. |
 | `FetchedTask` | `arn`, `label`, `state`, `result`. `result` is the task's result object when the task is `COMPLETED` and every task is terminal; otherwise `None`. |
 | `TERMINAL_STATES` | `("COMPLETED", "FAILED", "CANCELLED")`. |
 | `n_pending(tasks)` | How many tasks are not yet terminal. |
-| `print_states(tasks)` | One line per task: label, state, ARN. |
+| `print_states(tasks, show_account=False)` | One line per task: label, state, ARN. The account number in the ARN is masked unless `show_account` is true. |
+| `mask_account(text)` | `text` with the account number in every AWS ARN replaced by `XXXXXXXXXXXX`. For lines of your own that print a task ARN. A device ARN, and a twelve-digit number that is not in an ARN, are left alone. |
 | `braket_ledger.manifest.load_manifest(path)` | Reads a manifest file back into a dict. |
 
 ### `device`
@@ -315,7 +318,12 @@ Manifests written before version 0.2.0 have no `manifest_version`,
   in the name.
 - **Task ARNs contain your AWS account ID.** Manifests, and records built
   from them, carry those ARNs. Decide whether that is acceptable before
-  committing them to a public repository.
+  committing them to a public repository. What the package prints is
+  different: there the account number is masked, as in
+  `arn:aws:braket:us-east-1:XXXXXXXXXXXX:quantum-task/0f8fad5b-...`, because
+  a run's output is often kept or pasted somewhere. There is one exception.
+  If a task exists and its manifest cannot be written, the ARN is printed in
+  full, because the screen is then the only record of it.
 - **`confirm_or_exit` ends the process.** It calls `sys.exit` with a
   message, which is what a submission script wants. Catch `SystemExit` if
   you call it from something longer-lived.

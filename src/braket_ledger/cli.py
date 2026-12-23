@@ -43,6 +43,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     pe = sub.add_parser("pending", help="task states for manifests (read-only)")
     pe.add_argument("manifests", nargs="+", help="manifest files; wildcards are expanded")
+    pe.add_argument(
+        "--show-account",
+        action="store_true",
+        help="print each task ARN with the AWS account number in it (masked by default)",
+    )
     args = p.parse_args(argv)
 
     if args.cmd == "status":
@@ -57,7 +62,7 @@ def main(argv: list[str] | None = None) -> None:
         for m in _expand(args.manifests):
             tasks = fetch_manifest(load_manifest(m), load_task=_state_only)
             print(f"=== {m}")
-            print_states(tasks)
+            print_states(tasks, show_account=args.show_account)
             print(f"  {n_pending(tasks)} of {len(tasks)} still pending")
 
 
