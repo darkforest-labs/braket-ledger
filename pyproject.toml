@@ -34,7 +34,7 @@ dev = [
     "numpy>=1.26",
     "pytest>=8,<10",
     "ruff>=0.16,<0.18",
-    "mypy>=2.3,<2.5",
+    "mypy>=2.3,<2.6",
 ]
 
 [project.urls]
