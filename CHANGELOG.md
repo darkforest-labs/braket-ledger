@@ -11,7 +11,8 @@ version is below 1.0, a minor release may change the API.
 
 - `confirm_or_exit` aborts when the estimate or the cap is NaN. Before, a
   NaN on either side passed the cap, and with `assume_yes` nothing else
-  stopped the submission.
+  stopped the submission. A negative estimate, from a task count or shot
+  count below zero, aborts too.
 - `load_arrays` returns more than 100 arrays of uneven shape in the order
   they were written. Before, `t100` came ahead of `t11`. The files were
   always right, so records already written now read back correctly.

@@ -54,6 +54,12 @@ def test_a_cost_or_cap_that_is_not_a_number_aborts(cost, cap):
         confirm_or_exit(cost, max_cost_usd=cap, assume_yes=True)
 
 
+def test_a_negative_estimate_aborts():
+    # A task count that went below zero would otherwise pass any cap.
+    with pytest.raises(SystemExit, match="below zero"):
+        confirm_or_exit(estimate_cost_usd(100, n_tasks=-3), max_cost_usd=0.0, assume_yes=True)
+
+
 def test_prompt_accepts_only_yes(monkeypatch):
     monkeypatch.setattr("builtins.input", lambda _: " YES ")
     confirm_or_exit(1.0, 2.0)
