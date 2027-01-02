@@ -47,6 +47,13 @@ def test_pricing_and_cap():
     confirm_or_exit(1.30, max_cost_usd=2.0, assume_yes=True)
 
 
+@pytest.mark.parametrize(("cost", "cap"), [(float("nan"), 5.0), (1000.0, float("nan"))])
+def test_a_cost_or_cap_that_is_not_a_number_aborts(cost, cap):
+    # Every comparison with NaN is false, so `cost > cap` let both of these through.
+    with pytest.raises(SystemExit, match="exceeds the cap"):
+        confirm_or_exit(cost, max_cost_usd=cap, assume_yes=True)
+
+
 def test_prompt_accepts_only_yes(monkeypatch):
     monkeypatch.setattr("builtins.input", lambda _: " YES ")
     confirm_or_exit(1.0, 2.0)

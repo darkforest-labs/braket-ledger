@@ -109,7 +109,7 @@ def confirm_or_exit(
     """Abort unless the estimate is under the cap and the user agrees.
 
     The cap is checked first and always: `assume_yes` skips the prompt, never
-    the cap. Callers should default `max_cost_usd` to 0 so that a forgotten
+    the cap. An estimate or a cap that is NaN aborts. Callers should default `max_cost_usd` to 0 so that a forgotten
     flag aborts rather than spends.
 
     What is being agreed to is printed either way, so an unattended run
@@ -120,7 +120,7 @@ def confirm_or_exit(
     warns when the device lists a different per-shot price. These only
     inform. Nothing but the cap and the answer stops a submission.
     """
-    if cost_usd > max_cost_usd:
+    if not cost_usd <= max_cost_usd:  # not `>`: every comparison with NaN is false
         sys.exit(
             f"Estimated cost ${cost_usd:.4f} exceeds the cap of ${max_cost_usd:.4f}. Aborting."
         )
