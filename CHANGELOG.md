@@ -7,6 +7,19 @@ version is below 1.0, a minor release may change the API.
 
 ## [Unreleased]
 
+### Fixed
+
+- `confirm_or_exit` aborts when the estimate or the cap is NaN. Before, a
+  NaN on either side passed the cap, and with `assume_yes` nothing else
+  stopped the submission.
+- `load_arrays` returns more than 100 arrays of uneven shape in the order
+  they were written. Before, `t100` came ahead of `t11`. The files were
+  always right, so records already written now read back correctly.
+- One-dimensional arrays read back one per point. Before, equal-length ones
+  came back as a single two-dimensional array. New records keep them in a
+  `.shots.npz`; a record already written still reads back as one array,
+  with one row per point.
+
 ## [0.2.1] - 2026-12-22
 
 ### Added
