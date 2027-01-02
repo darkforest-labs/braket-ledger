@@ -269,7 +269,7 @@ shown.
 
 | Name | What it does |
 |---|---|
-| `write_record(results_dir, stem, record, arrays=None, array_key="shots_npy")` | Writes `<stem>_<timestamp>.json` and returns its path. An existing record is never replaced: if the name is taken, `-2`, `-3` and so on is added. Arrays of equal shape are stacked into one `.shots.npy`; otherwise each goes into a `.shots.npz` under keys `t00`, `t01`, and so on. The record gains `timestamp_utc` and, when arrays are given, `array_key` naming the sibling file. |
+| `write_record(results_dir, stem, record, arrays=None, array_key="shots_npy")` | Writes `<stem>_<timestamp>.json` and returns its path. An existing record is never replaced: if the name is taken, `-2`, `-3` and so on is added. Arrays of equal shape, with two or more dimensions, are stacked into one `.shots.npy`; otherwise each goes into a `.shots.npz` under keys `t00`, `t01`, and so on. The record gains `timestamp_utc` and, when arrays are given, `array_key` naming the sibling file. |
 | `braket_ledger.records.load_arrays(record_path, array_key="shots_npy")` | The raw arrays a record points to, one per point. |
 
 ## What a manifest looks like

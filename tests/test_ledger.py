@@ -544,6 +544,19 @@ def test_write_record_stacks_equal_arrays_and_zips_ragged(tmp_path):
     assert "shots_npy" not in json.loads(out3.read_text())
 
 
+def test_one_dimensional_arrays_come_back_one_per_point(tmp_path):
+    out = write_record(tmp_path, "r", {}, [np.full(5, i) for i in range(3)])
+    back = load_arrays(out)
+    assert [x.shape for x in back] == [(5,), (5,), (5,)]
+    assert [int(x[0]) for x in back] == [0, 1, 2]
+
+
+def test_more_than_a_hundred_uneven_arrays_come_back_in_order(tmp_path):
+    # "t100" sorts before "t11" as text.
+    out = write_record(tmp_path, "r", {}, [np.full((1 + i % 2, 2), i) for i in range(120)])
+    assert [int(x[0, 0]) for x in load_arrays(out)] == list(range(120))
+
+
 def test_write_record_never_replaces_an_earlier_record(tmp_path):
     # Two records written in the same second used to share a file name.
     stamp = {"timestamp_utc": "2026-12-19T12:00:00+00:00"}

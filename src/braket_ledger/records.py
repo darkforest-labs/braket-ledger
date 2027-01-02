@@ -30,9 +30,9 @@ def write_record(
     An existing record is never replaced: if the name is taken, `-2`, `-3`
     and so on is added to it.
 
-    Equal-shaped arrays are stacked into one `.npy`; otherwise each goes
-    into a `.npz` under keys `t00`, `t01`, ... (hardware runs often keep a
-    different number of shots per point). The record gains `timestamp_utc`
+    Arrays of equal shape and two or more dimensions are stacked into one
+    `.npy`; otherwise each goes into a `.npz` under keys `t00`, `t01`, ...
+    (hardware runs often keep a different number of shots per point). The record gains `timestamp_utc`
     and, when arrays are given, `array_key` naming the sibling file.
     Requires numpy only when arrays are passed.
     """
@@ -49,7 +49,8 @@ def write_record(
     if arrays:
         import numpy as np
 
-        if len({tuple(np.shape(a)) for a in arrays}) == 1:
+        # A stack of 1-D arrays would read back as one 2-D array, so those go in a .npz
+        if len({tuple(np.shape(a)) for a in arrays}) == 1 and np.ndim(arrays[0]) >= 2:
             path = out.with_suffix(".shots.npy")
             np.save(path, np.stack(arrays))
         else:
@@ -68,6 +69,6 @@ def load_arrays(record_path: Path, array_key: str = "shots_npy") -> list[Any]:
     path = Path(record_path).parent / rec[array_key]
     if path.suffix == ".npz":
         with np.load(path) as z:
-            return [z[k] for k in sorted(z.files)]
+            return [z[k] for k in sorted(z.files, key=lambda k: int(k[1:]))]  # t99 before t100
     arr = np.load(path)
     return [arr] if arr.ndim <= 2 else list(arr)
